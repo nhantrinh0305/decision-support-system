@@ -38,3 +38,4 @@ Thumbs.db
 # Local drafts & notes
 docs/local/
 docs/*.local.md
+*.local.json
