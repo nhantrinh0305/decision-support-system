@@ -7,8 +7,8 @@ Team final project for **Information System Management (`IT094IU`)** — Interna
 | Field | Details |
 | :--- | :--- |
 | **Course** | Information System Management (`IT094IU`) — HCMIU |
-| **Business Domain** | TBD |
-| **Tech Stack** | TBD |
+| **Business Domain** | Supplier Selection & Procurement (Retail SME) |
+| **Tech Stack** | Python 3.13, SQLite, Pandas, Streamlit |
 
 ## Project Structure
 
