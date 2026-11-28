@@ -1,0 +1,7 @@
+history_id,supplier_id,total_orders,on_time_orders,defect_rate_pct
+DH001,S001,40,30,6.5
+DH002,S002,80,76,1.4
+DH003,S003,60,54,2.2
+DH004,S004,70,63,2.0
+DH005,S005,90,88,0.8
+DH006,S006,50,42,3.8

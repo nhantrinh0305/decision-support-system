@@ -1,0 +1,7 @@
+supplier_id,name,region,payment_terms_days,reliability_rating
+S001,BudgetLink Supply,Southern Hub,15,3.2
+S002,PrimeRetail Distributors,Central Metro,30,4.7
+S003,SwiftCargo Wholesale,Northern Port,45,4.3
+S004,BulkBridge Trading,Western Logistics Park,30,4.4
+S005,ApexQuality Imports,Coastal Free Zone,60,4.9
+S006,ValueDirect Mart,Eastern Industrial Zone,15,3.9
