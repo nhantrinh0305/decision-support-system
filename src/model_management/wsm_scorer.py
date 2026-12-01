@@ -1,21 +1,41 @@
 import pandas as pd
 
-DEFAULT_WEIGHTS: dict[str, float] = {
-    "cost": 0.35,
-    "lead_time": 0.25,
-    "quality": 0.25,
-    "reliability": 0.15,
-}
+from src.model_management.presets import DEFAULT_WEIGHTS, normalize_weights
 
 
-def compute_basic_total_cost(
-    unit_price: pd.Series,
-    shipping_cost: pd.Series,
+def _validate_quantity(quantity: int) -> None:
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+        raise ValueError(f"quantity must be a positive integer, got {quantity}")
+
+
+def compute_discount_rate(
+    bulk_discount_pct: pd.Series,
+    discount_min_qty: pd.Series,
     quantity: int,
 ) -> pd.Series:
-    if quantity <= 0:
-        raise ValueError(f"quantity must be positive, got {quantity}")
-    return unit_price * quantity + shipping_cost
+    _validate_quantity(quantity)
+    discount_pct = bulk_discount_pct.astype(float)
+    qualifies = (quantity >= discount_min_qty) & (discount_pct > 0.0)
+    return (discount_pct / 100.0).where(qualifies, 0.0)
+
+
+def compute_total_cost(
+    unit_price: pd.Series,
+    shipping_cost: pd.Series,
+    bulk_discount_pct: pd.Series,
+    discount_min_qty: pd.Series,
+    quantity: int,
+) -> pd.Series:
+    _validate_quantity(quantity)
+    discount_rate = compute_discount_rate(
+        bulk_discount_pct,
+        discount_min_qty,
+        quantity,
+    )
+    return (
+        unit_price.astype(float) * quantity * (1.0 - discount_rate)
+        + shipping_cost.astype(float)
+    )
 
 
 def compute_raw_reliability(
@@ -46,14 +66,25 @@ def score_supplier_candidates(
 ) -> pd.DataFrame:
     if candidates.empty:
         raise ValueError("candidates must not be empty")
-    if quantity <= 0:
-        raise ValueError(f"quantity must be positive, got {quantity}")
+    _validate_quantity(quantity)
 
-    active_weights = DEFAULT_WEIGHTS if weights is None else weights
+    active_weights = normalize_weights(DEFAULT_WEIGHTS if weights is None else weights)
     scored = candidates.copy()
-    scored["total_cost"] = compute_basic_total_cost(
+
+    discount_rate = compute_discount_rate(
+        scored["bulk_discount_pct"],
+        scored["discount_min_qty"],
+        quantity,
+    )
+    scored["discount_applied"] = discount_rate > 0.0
+    scored["effective_discount_pct"] = discount_rate * 100.0
+    scored["subtotal_before_discount"] = scored["unit_price"].astype(float) * quantity
+    scored["discount_savings"] = scored["subtotal_before_discount"] * discount_rate
+    scored["total_cost"] = compute_total_cost(
         scored["unit_price"],
         scored["shipping_cost"],
+        scored["bulk_discount_pct"],
+        scored["discount_min_qty"],
         quantity,
     )
     scored["raw_reliability"] = compute_raw_reliability(
@@ -77,15 +108,29 @@ def score_supplier_candidates(
         scored["raw_reliability"],
         higher_is_better=True,
     )
-    scored["weighted_score"] = (
-        active_weights["cost"] * scored["cost_score"]
-        + active_weights["lead_time"] * scored["lead_time_score"]
-        + active_weights["quality"] * scored["quality_score"]
-        + active_weights["reliability"] * scored["reliability_score"]
+    scored["cost_weighted"] = active_weights["cost"] * scored["cost_score"]
+    scored["lead_time_weighted"] = active_weights["lead_time"] * scored["lead_time_score"]
+    scored["quality_weighted"] = active_weights["quality"] * scored["quality_score"]
+    scored["reliability_weighted"] = (
+        active_weights["reliability"] * scored["reliability_score"]
     )
+    scored["weighted_score"] = (
+        scored["cost_weighted"]
+        + scored["lead_time_weighted"]
+        + scored["quality_weighted"]
+        + scored["reliability_weighted"]
+    )
+
+    if "supplier_id" in scored.columns:
+        sort_columns = ["weighted_score", "total_cost", "supplier_id"]
+        ascending = [False, True, True]
+    else:
+        sort_columns = ["weighted_score", "total_cost"]
+        ascending = [False, True]
+
     ranked = scored.sort_values(
-        by=["weighted_score", "total_cost"],
-        ascending=[False, True],
+        by=sort_columns,
+        ascending=ascending,
     ).reset_index(drop=True)
     ranked.insert(0, "rank", range(1, len(ranked) + 1))
     return ranked
