@@ -8,13 +8,31 @@ Team final project for **Information System Management (`IT094IU`)** — Interna
 | :--- | :--- |
 | **Course** | Information System Management (`IT094IU`) — HCMIU |
 | **Business Domain** | Supplier Selection & Procurement (Retail SME) |
-| **Tech Stack** | Python 3.13, SQLite, Pandas, Streamlit |
+| **Tech Stack** | Python 3.13, SQLite, Pandas, Streamlit, Altair |
+
+## Key Capabilities
+
+- **4-Subsystem DSS Architecture:** Separates relational storage (`data_management`), quantitative scoring (`model_management`), non-compensatory screening rules (`knowledge_base`), and interactive visualization (`ui`).
+- **Weighted Sum Model (WSM) & What-If Analysis:** Evaluates supplier quotes across Cost, Lead Time, Quality, and Reliability with bulk-discount thresholds, 4 presets (`Balanced`, `Cost-Focused`, `Urgent Restock`, `Quality-First`), and auto-normalizing sliders.
+- **4 `IF–THEN` Screening Rules & Auto-Explanations:** Flags `Poor Quality Risk`, `Late Delivery Risk` (with a `Strict Deadline` toggle), `Over Budget` (with automatic best in-budget fallback), and `Low Reliability Risk`, then generates plain-language explanations for every ranking.
+
+## Documentation
+
+Read in this order to understand the codebase quickly:
+
+| Document | Description |
+| :--- | :--- |
+| [System Architecture](docs/architecture.md) | 4-component DSS mapping, Mermaid data flow diagram, and module-by-module `src/` guide |
+| [Decision Model & Rules](docs/decision-model.md) | Step-by-step cost, Min–Max normalization, WSM formulas, `IF–THEN` rules, and 4 demo scenarios |
+| [ERD & Data Dictionary](data/schema/erd.md) | SQLite 4-table schema (`products`, `suppliers`, `supplier_products`, `delivery_history`) and column rules |
 
 ## Project Structure
 
 ```text
 decision-support-system/
-├── docs/                           # Project documentation and architecture specs
+├── docs/                           # Team documentation (architecture & decision model)
+│   ├── architecture.md             # 4-subsystem DSS overview, data flow, and src/ guide
+│   └── decision-model.md           # Scoring formulas, IF-THEN screening rules, and scenarios
 ├── data/                           # Datasets and schema definitions
 │   ├── raw/                        # Original source datasets (CSV, Excel, JSON)
 │   ├── processed/                  # Cleaned and transformed datasets
