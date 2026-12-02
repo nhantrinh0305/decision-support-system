@@ -35,7 +35,31 @@ decision-support-system/
 
 ## Setup & Usage
 
-TBD — setup instructions and run commands will be added once the tech stack is finalized.
+1. Create and activate the virtual environment, then install dependencies:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+2. Initialize and seed the local SQLite database (`data/processed/supplier_dss.db`):
+
+```powershell
+python -m src.data_management.seed_database
+```
+
+3. Run the 4-scenario CLI verification (optional):
+
+```powershell
+python -m src.ui.verify_scenarios
+```
+
+4. Launch the interactive Streamlit dashboard:
+
+```powershell
+streamlit run src/ui/app.py
+```
 
 ## Deliverables
 
