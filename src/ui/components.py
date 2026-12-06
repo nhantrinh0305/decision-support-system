@@ -133,7 +133,7 @@ def build_weighted_score_chart(evaluated_candidates: pd.DataFrame) -> alt.Chart:
         .astype(str)
         .tolist()
     )
-    chart_height = max(280, len(evaluated_candidates) * 52)
+    chart_height = max(360, len(evaluated_candidates) * 72)
     return (
         alt.Chart(melted)
         .mark_bar()
@@ -147,6 +147,7 @@ def build_weighted_score_chart(evaluated_candidates: pd.DataFrame) -> alt.Chart:
                 "supplier_name:N",
                 title=None,
                 sort=supplier_order,
+                axis=alt.Axis(labelOverlap=False, labelLimit=240),
             ),
             color=alt.Color(
                 "Criterion:N",
@@ -192,7 +193,7 @@ def build_cost_vs_score_chart(
             "risk_flags_text",
         ]
     ].copy()
-    chart_height = max(280, len(evaluated_candidates) * 52)
+    chart_height = max(360, len(evaluated_candidates) * 72)
     points = (
         alt.Chart(chart_source)
         .mark_circle(size=160, opacity=0.9)
