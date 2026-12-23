@@ -1,9 +1,12 @@
+import html
+
 import altair as alt
 import pandas as pd
 from pandas.io.formats.style import Styler
 import streamlit as st
 
 from src.knowledge_base import (
+    FLAG_OVER_BUDGET,
     STATUS_CAUTION,
     STATUS_RECOMMENDED,
     STATUS_REJECTED,
@@ -14,6 +17,12 @@ STATUS_STYLE_MAP: dict[str, str] = {
     STATUS_RECOMMENDED: "background-color: #dcfce7; color: #166534; font-weight: 600;",
     STATUS_CAUTION: "background-color: #fef3c7; color: #92400e; font-weight: 600;",
     STATUS_REJECTED: "background-color: #fee2e2; color: #991b1b; font-weight: 600;",
+}
+
+STATUS_BADGE_COLORS: dict[str, tuple[str, str]] = {
+    STATUS_RECOMMENDED: ("#dcfce7", "#166534"),
+    STATUS_CAUTION: ("#fef3c7", "#92400e"),
+    STATUS_REJECTED: ("#fee2e2", "#991b1b"),
 }
 
 STATUS_COLOR_DOMAIN: list[str] = [
@@ -50,24 +59,52 @@ def format_discount_cell(row: pd.Series) -> str:
     return "None"
 
 
+def _render_status_badge(label: str, status_key: str) -> None:
+    bg_color, text_color = STATUS_BADGE_COLORS.get(status_key, ("#e2e8f0", "#1e293b"))
+    safe_label = html.escape(label)
+    st.markdown(
+        f'<span style="display:inline-block;padding:0.2rem 0.65rem;border-radius:9999px;'
+        f'background-color:{bg_color};color:{text_color};font-size:0.85rem;font-weight:600;">'
+        f"{safe_label}</span>",
+        unsafe_allow_html=True,
+    )
+
+
+def _is_same_candidate(
+    first_row: dict[str, object],
+    second_row: dict[str, object],
+) -> bool:
+    if (
+        "supplier_id" in first_row
+        and "supplier_id" in second_row
+        and first_row["supplier_id"] is not None
+        and second_row["supplier_id"] is not None
+    ):
+        return str(first_row["supplier_id"]) == str(second_row["supplier_id"])
+    return (
+        str(first_row["supplier_name"]) == str(second_row["supplier_name"])
+        and int(first_row["rank"]) == int(second_row["rank"])
+    )
+
+
 def build_comparison_table(evaluated_candidates: pd.DataFrame) -> pd.DataFrame:
     rows: list[dict[str, object]] = []
     for _, row in evaluated_candidates.iterrows():
+        total_cost = float(row["total_cost"])
+        if bool(row["discount_applied"]):
+            discount_pct = float(row["effective_discount_pct"])
+            cost_text = f"${total_cost:,.2f} (-{discount_pct:.0f}%)"
+        else:
+            cost_text = f"${total_cost:,.2f}"
         rows.append(
             {
-                "Rank": int(row["rank"]),
-                "Supplier": str(row["supplier_name"]),
+                "Supplier": f"#{int(row['rank'])} {row['supplier_name']}",
                 "Status": str(row["compliance_status"]),
-                "WSM Score": float(row["weighted_score"]),
-                "Total Cost ($)": float(row["total_cost"]),
-                "Unit Price ($)": float(row["unit_price"]),
-                "Bulk Discount": format_discount_cell(row),
-                "Lead Time (days)": int(row["lead_time_days"]),
-                "Defect Rate (%)": float(row["defect_rate_pct"]),
-                "Reliability (%)": float(row["raw_reliability"]) * 100.0,
-                "Region": str(row["region"]),
-                "Payment Terms": f"Net {int(row['payment_terms_days'])} days",
                 "Risk Flags": str(row["risk_flags_text"]),
+                "Total Cost": cost_text,
+                "Lead Time": f"{int(row['lead_time_days'])} days",
+                "Defect Rate": float(row["defect_rate_pct"]),
+                "WSM Score": float(row["weighted_score"]),
             }
         )
     return pd.DataFrame(rows)
@@ -82,11 +119,8 @@ def style_comparison_table(display_df: pd.DataFrame) -> Styler:
         display_df.style.map(_style_status_cell, subset=["Status"])
         .format(
             {
+                "Defect Rate": "{:.1f}%",
                 "WSM Score": "{:.2f}",
-                "Total Cost ($)": "${:,.2f}",
-                "Unit Price ($)": "${:,.2f}",
-                "Defect Rate (%)": "{:.1f}%",
-                "Reliability (%)": "{:.1f}%",
             }
         )
     )
@@ -107,8 +141,28 @@ def build_score_breakdown_table(evaluated_candidates: pd.DataFrame) -> pd.DataFr
                 "Screening Details": str(row["rule_reasons_text"]),
             }
         )
-    breakdown_df = pd.DataFrame(rows)
-    return breakdown_df
+    return pd.DataFrame(rows)
+
+
+def build_supplier_profile_table(evaluated_candidates: pd.DataFrame) -> pd.DataFrame:
+    rows: list[dict[str, object]] = []
+    for _, row in evaluated_candidates.iterrows():
+        total_orders = int(row["total_orders"])
+        on_time_orders = int(row["on_time_orders"])
+        on_time_rate = (on_time_orders / total_orders) * 100.0 if total_orders > 0 else 0.0
+        rows.append(
+            {
+                "Rank": int(row["rank"]),
+                "Supplier": str(row["supplier_name"]),
+                "Region": str(row["region"]),
+                "Payment Terms": f"Net {int(row['payment_terms_days'])} days",
+                "Unit Price ($)": float(row["unit_price"]),
+                "Bulk Discount": format_discount_cell(row),
+                "Reliability (%)": float(row["raw_reliability"]) * 100.0,
+                "On-Time Rate (%)": on_time_rate,
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def build_weighted_score_chart(evaluated_candidates: pd.DataFrame) -> alt.Chart:
@@ -266,60 +320,127 @@ def build_cost_vs_score_chart(
     )
 
 
-def render_recommendation_banner(result: WhatIfEvaluationResult) -> None:
-    explanation = result.explanation
-    notes_markdown = "\n".join(f"- {note}" for note in explanation.tradeoff_notes)
-    message_lines = [f"**{explanation.headline}**", "", explanation.primary_reason]
-    if notes_markdown:
-        message_lines.extend(["", notes_markdown])
-    message = "\n".join(message_lines)
-
-    if explanation.recommended_status == STATUS_RECOMMENDED:
-        st.success(message)
-    elif explanation.recommended_status == STATUS_CAUTION:
-        st.warning(message)
-    else:
-        st.error(message)
-
-    if result.in_budget_alternative is not None:
-        alt_name = str(result.in_budget_alternative["supplier_name"])
-        alt_cost = float(result.in_budget_alternative["total_cost"])
-        alt_score = float(result.in_budget_alternative["weighted_score"])
-        alt_status = str(result.in_budget_alternative["compliance_status"])
-        budget_limit = result.rules_config.budget_limit
-        budget_label = f"${budget_limit:,.2f}" if budget_limit is not None else "budget"
-        st.info(
-            f"**Best In-Budget Alternative (within {budget_label}):** {alt_name} — "
-            f"Total Cost **${alt_cost:,.2f}**, WSM Score **{alt_score:.2f}/100**, "
-            f"Status **{alt_status}**."
-        )
-
-
-def render_kpi_cards(result: WhatIfEvaluationResult) -> None:
-    col1, col2, col3, col4 = st.columns(4)
-    recommended = result.recommended_supplier
-    if recommended is not None:
-        rec_name = str(recommended["supplier_name"])
-        rec_status = str(recommended["compliance_status"])
-        rec_cost = f"${float(recommended['total_cost']):,.2f}"
-        rec_score = f"{float(recommended['weighted_score']):.2f} / 100"
-        rank_delta = f"Rank #{int(recommended['rank'])}"
-    else:
-        rec_name = "None Compliant"
-        rec_status = "All Rejected"
-        rec_cost = "N/A"
-        rec_score = "N/A"
-        rank_delta = "Review constraints"
-
+def render_result_card(result: WhatIfEvaluationResult) -> None:
     counts = result.status_counts
     rec_count = counts.get(STATUS_RECOMMENDED, 0)
     caution_count = counts.get(STATUS_CAUTION, 0)
     rejected_count = counts.get(STATUS_REJECTED, 0)
-
-    col1.metric("Recommended Supplier", rec_name, delta=rec_status)
-    col2.metric("Estimated Total Cost", rec_cost, delta=rank_delta)
-    col3.metric("WSM Score", rec_score)
-    col4.metric(
-        "Compliance Overview",
-        f"{rec_count} Rec / {caution_count} Caution / {rejected_count} Rej",
+    overview_text = (
+        f"{rec_count} Recommended · {caution_count} Caution · {rejected_count} Rejected"
     )
+
+    with st.container(border=True):
+        recommended = result.recommended_supplier
+        if recommended is not None:
+            rec_name = str(recommended["supplier_name"])
+            rec_status = str(recommended["compliance_status"])
+            rec_rank = int(recommended["rank"])
+            rec_score = float(recommended["weighted_score"])
+            rec_cost = float(recommended["total_cost"])
+            rec_days = int(recommended["lead_time_days"])
+            rec_defect = float(recommended["defect_rate_pct"])
+            region = str(recommended["region"])
+            payment_days = int(recommended["payment_terms_days"])
+            discount_applied = bool(recommended.get("discount_applied", False))
+            discount_pct = float(recommended.get("effective_discount_pct", 0.0))
+            discount_savings = float(recommended.get("discount_savings", 0.0))
+
+            header_left, header_right = st.columns([3, 1])
+            with header_left:
+                _render_status_badge(rec_status, rec_status)
+                st.markdown(f"### {rec_name}")
+                st.caption(f"{region} · Net {payment_days} days")
+            with header_right:
+                st.caption(overview_text)
+
+            col1, col2, col3, col4 = st.columns(4)
+            cost_delta = (
+                f"{discount_pct:.1f}% bulk discount (-${discount_savings:,.2f})"
+                if discount_applied
+                else None
+            )
+            col1.metric("Total Cost", f"${rec_cost:,.2f}", delta=cost_delta)
+            col2.metric("Lead Time", f"{rec_days} days")
+            col3.metric("Defect Rate", f"{rec_defect:.1f}%")
+            col4.metric(
+                "WSM Score",
+                f"{rec_score:.2f} / 100",
+                delta=f"Rank #{rec_rank}",
+                delta_color="off",
+            )
+
+            st.write(result.explanation.primary_reason)
+
+            top_scored = result.top_scored_supplier
+            if not _is_same_candidate(top_scored, recommended):
+                top_name = str(top_scored["supplier_name"])
+                top_score = float(top_scored["weighted_score"])
+                top_cost = float(top_scored["total_cost"])
+                top_status = str(top_scored["compliance_status"])
+                top_flags = str(top_scored["risk_flags_text"])
+                top_reasons = str(top_scored["rule_reasons_text"])
+                st.warning(
+                    f"Top WSM candidate **{top_name}** (Rank #1, {top_score:.2f}/100, "
+                    f"${top_cost:,.2f}) was bypassed with status **{top_status}** due to "
+                    f"**{top_flags}** ({top_reasons})."
+                )
+            else:
+                disqualified_cheaper = [
+                    dict(record)
+                    for record in result.evaluated_candidates.to_dict(orient="records")
+                    if not _is_same_candidate(dict(record), recommended)
+                    and float(record["total_cost"]) < rec_cost
+                    and str(record["compliance_status"]) != STATUS_RECOMMENDED
+                ]
+                if disqualified_cheaper:
+                    cheapest = min(
+                        disqualified_cheaper,
+                        key=lambda record: float(record["total_cost"]),
+                    )
+                    st.info(
+                        f"Cheaper candidate **{cheapest['supplier_name']}** "
+                        f"(${float(cheapest['total_cost']):,.2f}) received status "
+                        f"**{cheapest['compliance_status']}** due to "
+                        f"**{cheapest['risk_flags_text']}**."
+                    )
+
+            if result.in_budget_alternative is not None:
+                over_budget_names = [
+                    f"{row['supplier_name']} (${float(row['total_cost']):,.2f})"
+                    for row in result.evaluated_candidates.to_dict(orient="records")
+                    if FLAG_OVER_BUDGET in tuple(row["risk_flags"])
+                ]
+                if over_budget_names:
+                    alt_name = str(result.in_budget_alternative["supplier_name"])
+                    alt_cost = float(result.in_budget_alternative["total_cost"])
+                    alt_score = float(result.in_budget_alternative["weighted_score"])
+                    alt_status = str(result.in_budget_alternative["compliance_status"])
+                    budget_limit = result.rules_config.budget_limit
+                    budget_label = (
+                        f"${budget_limit:,.2f}" if budget_limit is not None else "budget"
+                    )
+                    st.info(
+                        f"**Best In-Budget Alternative (within {budget_label}):** {alt_name} "
+                        f"(${alt_cost:,.2f}, WSM Score: {alt_score:.2f}/100, Status: {alt_status}). "
+                        f"Excluded over budget: {', '.join(over_budget_names)}."
+                    )
+
+            if rec_status == STATUS_CAUTION:
+                caution_reasons = str(recommended["rule_reasons_text"])
+                st.warning(
+                    f"Caution notice: {rec_name} triggered {caution_reasons}. "
+                    "Enable Strict Deadline to reject late deliveries."
+                )
+        else:
+            header_left, header_right = st.columns([3, 1])
+            with header_left:
+                _render_status_badge("No Compliant Supplier Available", STATUS_REJECTED)
+                st.markdown("### No Compliant Supplier Available")
+            with header_right:
+                st.caption(overview_text)
+
+            st.error(result.explanation.primary_reason)
+            st.caption(
+                "Consider increasing the budget cap, extending the maximum allowed lead time, "
+                "relaxing the reliability threshold, or disabling Strict Deadline to identify a viable supplier."
+            )

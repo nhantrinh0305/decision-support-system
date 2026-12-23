@@ -27,9 +27,9 @@ from src.ui.components import (
     build_comparison_table,
     build_cost_vs_score_chart,
     build_score_breakdown_table,
+    build_supplier_profile_table,
     build_weighted_score_chart,
-    render_kpi_cards,
-    render_recommendation_banner,
+    render_result_card,
     style_comparison_table,
 )
 
@@ -47,12 +47,16 @@ CRITERION_DISPLAY_NAMES: dict[str, str] = {
     "reliability": "Reliability",
 }
 
+PRESET_STATE_KEY: str = "purchasing_priority"
+
 PRESET_ORDER: tuple[str, ...] = (
     "Balanced",
     "Cost-Focused",
     "Urgent Restock",
     "Quality-First",
 )
+
+PRIORITY_OPTIONS: tuple[str, ...] = (*PRESET_ORDER, "Custom")
 
 
 def initialize_weight_state() -> None:
@@ -61,14 +65,8 @@ def initialize_weight_state() -> None:
         state_key = SLIDER_STATE_KEYS[key]
         if state_key not in st.session_state:
             st.session_state[state_key] = int(round(balanced_weights[key] * 100.0))
-
-
-def apply_weight_preset(preset_name: str) -> None:
-    preset_weights = get_preset_weights(preset_name)
-    for key in CRITERION_KEYS:
-        st.session_state[SLIDER_STATE_KEYS[key]] = int(
-            round(preset_weights[key] * 100.0)
-        )
+    if PRESET_STATE_KEY not in st.session_state:
+        st.session_state[PRESET_STATE_KEY] = "Balanced"
 
 
 def detect_active_preset(normalized_weights: dict[str, float]) -> str:
@@ -82,10 +80,36 @@ def detect_active_preset(normalized_weights: dict[str, float]) -> str:
     return "Custom"
 
 
+def on_priority_change() -> None:
+    selected_priority = str(st.session_state[PRESET_STATE_KEY])
+    if selected_priority in WEIGHT_PRESETS:
+        preset_weights = get_preset_weights(selected_priority)
+        for key in CRITERION_KEYS:
+            st.session_state[SLIDER_STATE_KEYS[key]] = int(
+                round(preset_weights[key] * 100.0)
+            )
+
+
+def on_weight_slider_change() -> None:
+    raw_weights = {
+        key: float(st.session_state[SLIDER_STATE_KEYS[key]])
+        for key in CRITERION_KEYS
+    }
+    normalized_weights = normalize_weights(raw_weights)
+    st.session_state[PRESET_STATE_KEY] = detect_active_preset(normalized_weights)
+
+
+def format_weight_percentage(weight: float) -> str:
+    pct = weight * 100.0
+    if abs(pct - round(pct)) < 0.05:
+        return f"{pct:.0f}%"
+    return f"{pct:.1f}%"
+
+
 def render_sidebar(products: pd.DataFrame) -> tuple[dict[str, object], WhatIfScenario]:
     initialize_weight_state()
 
-    st.sidebar.header("What-If Parameters")
+    st.sidebar.header("What-If Controls")
 
     product_ids = products["product_id"].astype(str).tolist()
     product_lookup = products.set_index("product_id").to_dict(orient="index")
@@ -102,52 +126,6 @@ def render_sidebar(products: pd.DataFrame) -> tuple[dict[str, object], WhatIfSce
         **product_lookup[selected_product_id],
     }
 
-    st.sidebar.subheader("Weight Presets")
-    top_cols = st.sidebar.columns(2)
-    for idx, preset_name in enumerate(PRESET_ORDER[:2]):
-        top_cols[idx].button(
-            preset_name,
-            key=f"preset_{preset_name}",
-            on_click=apply_weight_preset,
-            args=(preset_name,),
-            width="stretch",
-        )
-    bottom_cols = st.sidebar.columns(2)
-    for idx, preset_name in enumerate(PRESET_ORDER[2:]):
-        bottom_cols[idx].button(
-            preset_name,
-            key=f"preset_{preset_name}",
-            on_click=apply_weight_preset,
-            args=(preset_name,),
-            width="stretch",
-        )
-
-    st.sidebar.subheader("Criterion Weights")
-    raw_weights: dict[str, float] = {}
-    for key in CRITERION_KEYS:
-        slider_value = st.sidebar.slider(
-            CRITERION_DISPLAY_NAMES[key],
-            min_value=0,
-            max_value=100,
-            step=1,
-            key=SLIDER_STATE_KEYS[key],
-        )
-        raw_weights[key] = float(slider_value)
-
-    normalized_weights = normalize_weights(raw_weights)
-    active_preset = detect_active_preset(normalized_weights)
-    effective_summary = " | ".join(
-        f"{CRITERION_DISPLAY_NAMES[key]} {normalized_weights[key] * 100.0:.1f}%"
-        for key in CRITERION_KEYS
-    )
-    st.sidebar.caption(f"Active Profile: {active_preset}")
-    st.sidebar.caption(f"Effective Normalized Weights: {effective_summary}")
-    if sum(raw_weights.values()) == 0.0:
-        st.sidebar.info(
-            "All criterion sliders are at 0; equal 25.0% weights are applied automatically."
-        )
-
-    st.sidebar.subheader("Order & Screening Constraints")
     quantity = int(
         st.sidebar.number_input(
             "Order Quantity",
@@ -158,6 +136,31 @@ def render_sidebar(products: pd.DataFrame) -> tuple[dict[str, object], WhatIfSce
             key="order_quantity",
         )
     )
+
+    st.sidebar.selectbox(
+        "Purchasing Priority",
+        options=PRIORITY_OPTIONS,
+        key=PRESET_STATE_KEY,
+        on_change=on_priority_change,
+    )
+
+    current_raw_weights = {
+        key: float(st.session_state[SLIDER_STATE_KEYS[key]])
+        for key in CRITERION_KEYS
+    }
+    normalized_weights = normalize_weights(current_raw_weights)
+    effective_summary = " · ".join(
+        f"{CRITERION_DISPLAY_NAMES[key]} {format_weight_percentage(normalized_weights[key])}"
+        for key in CRITERION_KEYS
+    )
+    st.sidebar.caption(f"Weights: {effective_summary}")
+    if sum(current_raw_weights.values()) == 0.0:
+        st.sidebar.info(
+            "All criterion sliders are at 0; equal 25.0% weights are applied automatically."
+        )
+
+    st.sidebar.divider()
+
     enable_budget_cap = bool(
         st.sidebar.toggle(
             "Enable Budget Cap",
@@ -197,7 +200,22 @@ def render_sidebar(products: pd.DataFrame) -> tuple[dict[str, object], WhatIfSce
         )
     )
 
-    with st.sidebar.expander("Screening Thresholds", expanded=False):
+    raw_weights: dict[str, float] = {}
+    with st.sidebar.expander("Advanced Settings", expanded=False):
+        st.caption("Criterion Weights (Auto-Normalized)")
+        for key in CRITERION_KEYS:
+            slider_value = st.slider(
+                CRITERION_DISPLAY_NAMES[key],
+                min_value=0,
+                max_value=100,
+                step=1,
+                key=SLIDER_STATE_KEYS[key],
+                on_change=on_weight_slider_change,
+            )
+            raw_weights[key] = float(slider_value)
+
+        st.divider()
+        st.caption("Screening Thresholds")
         max_defect_rate_pct = float(
             st.slider(
                 "Max Defect Rate (%)",
@@ -267,15 +285,33 @@ def main() -> None:
         f"Max Lead Time: {result.rules_config.max_allowed_days} days ({deadline_mode})"
     )
 
-    render_recommendation_banner(result)
-    render_kpi_cards(result)
+    overview_tab, analysis_tab = st.tabs(["Decision Overview", "Detailed Analysis"])
 
-    st.subheader("Supplier Comparison & Compliance")
-    display_df = build_comparison_table(result.evaluated_candidates)
-    styled_df = style_comparison_table(display_df)
-    st.dataframe(styled_df, width="stretch", hide_index=True)
+    with overview_tab:
+        render_result_card(result)
+        st.subheader("Supplier Comparison")
+        display_df = build_comparison_table(result.evaluated_candidates)
+        styled_df = style_comparison_table(display_df)
+        st.dataframe(styled_df, width="stretch", hide_index=True)
 
-    with st.expander("Normalized Criterion Scores & Screening Details", expanded=False):
+    with analysis_tab:
+        st.subheader("Visual Trade-Off Analysis")
+        chart_left, chart_right = st.columns(2)
+        with chart_left:
+            st.altair_chart(
+                build_weighted_score_chart(result.evaluated_candidates),
+                width="stretch",
+            )
+        with chart_right:
+            st.altair_chart(
+                build_cost_vs_score_chart(
+                    result.evaluated_candidates,
+                    result.rules_config.budget_limit,
+                ),
+                width="stretch",
+            )
+
+        st.subheader("Normalized Criterion Scores & Screening Details")
         breakdown_df = build_score_breakdown_table(result.evaluated_candidates)
         st.dataframe(
             breakdown_df.style.format(
@@ -291,25 +327,22 @@ def main() -> None:
             hide_index=True,
         )
 
-    st.subheader("Visual Trade-Off Analysis")
-    chart_left, chart_right = st.columns(2)
-    with chart_left:
-        st.altair_chart(
-            build_weighted_score_chart(result.evaluated_candidates),
-            width="stretch",
-        )
-    with chart_right:
-        st.altair_chart(
-            build_cost_vs_score_chart(
-                result.evaluated_candidates,
-                result.rules_config.budget_limit,
+        st.subheader("Supplier Profile & Contract Context")
+        profile_df = build_supplier_profile_table(result.evaluated_candidates)
+        st.dataframe(
+            profile_df.style.format(
+                {
+                    "Unit Price ($)": "${:,.2f}",
+                    "Reliability (%)": "{:.1f}%",
+                    "On-Time Rate (%)": "{:.1f}%",
+                }
             ),
             width="stretch",
+            hide_index=True,
         )
-
-    st.caption(
-        "Human-in-the-Loop Context: Use Region and Payment Terms alongside quantitative WSM scores and IF-THEN risk flags when finalizing procurement contracts."
-    )
+        st.caption(
+            "Human-in-the-Loop Context: Use Region and Payment Terms alongside quantitative WSM scores and IF-THEN risk flags when finalizing procurement contracts."
+        )
 
 
 if __name__ == "__main__":
