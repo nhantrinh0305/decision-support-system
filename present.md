@@ -172,12 +172,19 @@ Strict data checks before loading prevent missing fields or invalid numbers from
 
 Now let's look at the **scoring process** in three steps:
 
-- **Step 1 — Estimated Total Order Cost:** When the requested order quantity reaches a supplier's `discount_min_qty`, the bulk discount activates automatically:
+- **Step 1 — Calculate Total Order Cost:** When the requested order quantity reaches a supplier's `discount_min_qty`, the bulk discount activates automatically:
   `Total Cost = Unit Price × Quantity × (1 − Discount Rate) + Shipping Cost`.
 - **Step 2 — Composite Reliability & Min–Max Normalization (`0–100`):** Before normalizing, we combine vendor ratings (`50%`) and past on-time delivery rate (`50%`) into one overall reliability score. Next, Min–Max normalization converts all four criteria onto a `0–100` scale — where lower is better for Cost, Lead Time, and Defect Rate, and higher is better for Reliability. If all candidates tie on a criterion (`max = min`), the system safely assigns `100` to avoid division by zero.
 - **Step 3 — Weighted Sum Model & Auto-Normalization:** Each normalized score is multiplied by its criterion weight. Users adjust four independent sliders that automatically normalize to `100%` (setting all four to `25%` if every slider is zero). As shown in the chart on the right, we also provide **four instant presets**: *Balanced* (`35/25/25/15`), *Cost-Focused* (`55/15/20/10`), *Urgent Restock* (`15/50/20/15`), and *Quality-First* (`15/15/45/25`).
 
 ---
+The first step is to score and rank suppliers based on four criteria: cost, lead time, quality, and reliability.
+
+Lead time and defect rate are available directly from our database, while cost and reliability require some additional calculations.
+
+For cost, we consider the unit price, order quantity, bulk discount, and shipping cost.
+
+For reliability, we combine two factors equally: the supplier’s rating and their historical on-time delivery rate.
 
 ### Slide 10 — Methodology (2/2): IF–THEN Screening & Explanations (`11:45 – 13:45`)
 
@@ -219,15 +226,18 @@ Let's switch over to our **Live Demo** to walk through real procurement scenario
 
 ### Question to Send to the Other Group
 
-> "Why did your team combine the Weighted Sum Model (WSM) with `IF–THEN` screening rules instead of using WSM alone — and what happens if all suppliers fail your rules?"
+>Question 1
+Why did your team combine the Weighted Sum Model (WSM) with IF–THEN screening rules instead of using WSM alone?
 
-### Prepared Spoken Answer (`~45–60 seconds`)
+WSM allows a strong performance in one criterion to compensate for a weakness in another. For example, a very low price can outweigh poor product quality. That's why we use IF–THEN rules to enforce minimum business requirements and prevent risky recommendations.
+Question 2
+If the system already recommends a supplier, why do we still need human judgment?
 
-"Thank you for that great question.
+Because some factors are difficult to measure numerically, such as supplier location, payment terms, and long-term business relationships. Managers need to consider these factors before making the final decision.
+Question 3
+How does the system compare criteria with different units, such as cost in dollars and delivery time in days?
 
-First, on **why we combine WSM with `IF–THEN` rules**: WSM by itself is a **compensatory** scoring model. That means a very low unit price can hide a high defect rate or poor on-time delivery and still push an unsafe supplier to Rank #1. To prevent that 'cheapest-supplier trap,' our **Knowledge Base** pairs WSM with four **non-compensatory `IF–THEN` hard rules**: `R1_QUALITY` (`Defect Rate > 5.0%`), `R2_LEAD_TIME` (`Lead Time > Max Allowed Days`), `R3_BUDGET` (`Total Cost > Budget Cap`), and `R4_RELIABILITY` (`Composite Reliability < 75.0%`). WSM ranks trade-offs, while `IF–THEN` hard rules enforce strict risk limits regardless of price.
-
-Second, on **what happens when suppliers fail the rules**: the system follows a strict status priority order — **`Rejected > Caution > Recommended`**. If the #1 WSM supplier exceeds the budget cap, `R3_BUDGET` marks it `Rejected` and automatically picks the highest-ranked qualified supplier within budget. For deadlines, `R2_LEAD_TIME` flags late suppliers as `Caution` by default, or `Rejected` when `Strict Deadline` is enabled. And if **all** suppliers are rejected, our DSS never forces a risky pick — it displays **`No Compliant Supplier Available`** along with the exact rules each supplier failed, so the manager can use What-If controls to adjust the limits or ask for new price quotes before making the final human decision."
+We use Min–Max normalization to convert all criteria to a common scale from 0 to 100. This allows us to compare them fairly and calculate the final weighted score.
 
 ### Quick Key Points (Delivery Cheat Sheet)
 
