@@ -187,23 +187,27 @@ def render_sidebar(products: pd.DataFrame) -> tuple[dict[str, object], WhatIfSce
             )
         )
 
-    max_allowed_days = int(
-        st.sidebar.slider(
+    enable_lead_time_limit = st.sidebar.toggle(
+        "Enable Lead Time Limit",
+        value=True,
+        key="enable_lead_time_limit",
+    )
+    max_allowed_days = None
+    strict_deadline = False
+    if enable_lead_time_limit:
+        max_allowed_days = st.sidebar.slider(
             "Max Allowed Lead Time (days)",
             min_value=1,
-            max_value=15,
+            max_value=30,
             value=DEFAULT_MAX_ALLOWED_DAYS,
             step=1,
             key="max_allowed_days",
         )
-    )
-    strict_deadline = bool(
-        st.sidebar.toggle(
+        strict_deadline = st.sidebar.toggle(
             "Strict Deadline (Reject Late Deliveries)",
             value=DEFAULT_STRICT_DEADLINE,
             key="strict_deadline",
         )
-    )
 
     raw_weights: dict[str, float] = {}
     with st.sidebar.expander("Advanced Settings", expanded=False):
@@ -287,15 +291,17 @@ def main() -> None:
         if result.rules_config.budget_limit is not None
         else "No Cap"
     )
-    deadline_mode = (
-        "Strict (Reject)" if result.rules_config.strict_deadline else "Soft (Caution)"
-    )
+    lead_time_text = "No Limit"
+    if scenario.max_allowed_days is not None:
+        deadline_mode = "Strict (Reject)" if scenario.strict_deadline else "Soft (Caution)"
+        unit = "day" if scenario.max_allowed_days == 1 else "days"
+        lead_time_text = f"{scenario.max_allowed_days} {unit} ({deadline_mode})"
     st.caption(
         f"Product: {selected_product['product_id']} — {selected_product['name']} "
         f"({selected_product['category']}) | "
         f"Quantity: {scenario.quantity} {selected_product['unit']}s | "
         f"Budget Cap: {budget_text} | "
-        f"Max Lead Time: {result.rules_config.max_allowed_days} days ({deadline_mode})"
+        f"Max Lead Time: {lead_time_text}"
     )
 
     overview_tab, analysis_tab = st.tabs(["Decision Overview", "Detailed Analysis"])
