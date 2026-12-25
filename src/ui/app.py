@@ -180,7 +180,7 @@ def render_sidebar(products: pd.DataFrame) -> tuple[dict[str, object], WhatIfSce
                 "Budget Cap ($)",
                 min_value=100.0,
                 max_value=1000000.0,
-                value=7000.0,
+                value=6500.0,
                 step=250.0,
                 format="%.2f",
                 key="budget_cap",
