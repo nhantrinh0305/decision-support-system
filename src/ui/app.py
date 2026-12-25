@@ -8,7 +8,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.data_management import get_supplier_candidates, list_products
+from src.data_management import (
+    DEFAULT_DB_PATH,
+    get_supplier_candidates,
+    list_products,
+    seed_database,
+)
 from src.knowledge_base import (
     DEFAULT_MAX_ALLOWED_DAYS,
     DEFAULT_MAX_DEFECT_RATE_PCT,
@@ -249,11 +254,19 @@ def render_sidebar(products: pd.DataFrame) -> tuple[dict[str, object], WhatIfSce
     return selected_product, scenario
 
 
+@st.cache_resource
+def ensure_database_ready() -> Path:
+    if not DEFAULT_DB_PATH.exists():
+        seed_database(db_path=DEFAULT_DB_PATH)
+    return DEFAULT_DB_PATH
+
+
 def main() -> None:
     st.set_page_config(page_title="Supplier Selection DSS", layout="wide")
     st.title("Supplier Selection Decision Support System")
 
     try:
+        ensure_database_ready()
         products = list_products()
     except FileNotFoundError as error:
         st.error(
